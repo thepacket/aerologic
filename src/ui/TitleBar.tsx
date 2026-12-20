@@ -53,7 +53,7 @@ export function TitleBar() {
         <div className="segmented">
           <button
             className="seg-btn"
-            data-active={mode !== 'fcst' || stageView === 'skewt'}
+            data-active={stageView === 'skewt' || (stageView === 'th' && mode !== 'fcst')}
             onClick={() => setStageView('skewt')}
           >
             SKEW-T
@@ -69,6 +69,18 @@ export function TitleBar() {
             title="BUFKIT-style time × height section of the forecast run (switches to forecast mode)"
           >
             TIME×HGT
+          </button>
+          <button
+            className="seg-btn"
+            data-active={stageView === 'network'}
+            onClick={() => {
+              // the network map shows observed cycles
+              setStageView('network')
+              if (mode !== 'obs') setMode('obs')
+            }}
+            title="all stations in the cycle, colored by a derived parameter (observed mode)"
+          >
+            NETWORK
           </button>
         </div>
         {edits.length > 0 && (

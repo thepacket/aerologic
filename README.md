@@ -75,6 +75,16 @@ day gridlines, and a surface strip chart of model CAPE bars with 2 m T/Td
 traces. Hover for a full readout at any hour/level; click a column to jump the
 forecast hour (the Skew-T view and analysis panel follow).
 
+**Network view** — the whole radiosonde network as the dataset: for each
+cycle the server fetches every station's sounding (through a polite,
+rate-limited queue), runs the full analysis with the same physics bundle the
+browser uses, and publishes one small JSON. The NETWORK stage renders all
+~550 stations on a pan/zoom world map colored by a selectable parameter
+(MUCAPE, PW, freezing level, 700–500 lapse rate, SRH, T500, p-type and more),
+with hover readouts and click-through to any station's sounding. Cycles from
+the last 7 days aggregate on demand; the current cycle is pre-built
+automatically.
+
 **Multi-model comparison** (forecast mode) — overlay any set of models on the
 primary profile at the same valid hour as thin color-coded curves (solid T,
 dashed Td) with an in-diagram legend; scrubbing the hour keeps them in sync,

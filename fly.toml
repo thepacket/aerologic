@@ -25,6 +25,6 @@ primary_region = "yyz"
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "256M"
+  memory = "512M"
   cpu_kind = "shared"
   cpus = 1

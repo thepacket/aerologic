@@ -4,7 +4,7 @@
     {
       "name": "skew-t-proxy",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["server/index.mjs"],
+      "runtimeArgs": ["server/index.mjs", "--agg-limit=40"],
       "port": 8642
     },
     {

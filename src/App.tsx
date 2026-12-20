@@ -12,6 +12,7 @@ import { StatusBar } from './ui/StatusBar'
 import { Section } from './ui/Section'
 import { SkewTCanvas } from './skewt/SkewTCanvas'
 import { TimeHeight } from './timeheight/TimeHeight'
+import { NetworkMap } from './ui/NetworkMap'
 
 export default function App() {
   const leftOpen = useStore((s) => s.leftOpen)
@@ -60,7 +61,13 @@ export default function App() {
       <div className="shell-body">
         {leftOpen && <StationPanel />}
         <main className="stage">
-          {mode === 'fcst' && stageView === 'th' ? <TimeHeight /> : <SkewTCanvas />}
+          {stageView === 'network' ? (
+            <NetworkMap />
+          ) : mode === 'fcst' && stageView === 'th' ? (
+            <TimeHeight />
+          ) : (
+            <SkewTCanvas />
+          )}
         </main>
         {rightOpen && (
           <aside className="panel right">

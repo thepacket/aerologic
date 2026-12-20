@@ -1,13 +1,24 @@
 // Minimal dependency-free server: proxies the University of Wyoming upper-air
-// archive (which sends no CORS headers) and serves the built SPA in production.
+// archive (which sends no CORS headers), serves the built SPA, and runs the
+// per-cycle network aggregation (all stations → derived parameters).
 import http from 'node:http'
 import https from 'node:https'
+import { gzipSync } from 'node:zlib'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const PORT = process.env.PORT ?? 8642
 const DIST = fileURLToPath(new URL('../dist', import.meta.url))
+
+const argv = process.argv.slice(2)
+const argNum = (name) => {
+  const a = argv.find((x) => x.startsWith(`--${name}=`))
+  return a ? Number(a.split('=')[1]) : NaN
+}
+/** cap stations per aggregation run (local testing / politeness testing) */
+const AGG_LIMIT = Number.isFinite(argNum('agg-limit')) ? argNum('agg-limit') : Infinity
+const AGG_DISABLE = argv.includes('--agg-disable')
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -19,11 +30,38 @@ const MIME = {
   '.woff2': 'font/woff2',
 }
 
-// In-memory cache. Completed soundings are immutable; station lists for past
-// cycles are effectively immutable too. Recent cycles get a short TTL since
-// late-arriving reports keep trickling in for a few hours.
+// ─── byte-budgeted LRU cache ────────────────────────────────────────────────
+// Completed soundings are immutable; station lists for past cycles are
+// effectively immutable too. Recent cycles get a short TTL since late
+// reports keep trickling in for a few hours. Map iteration order is used as
+// the LRU order (get() re-inserts).
 const cache = new Map()
-const MAX_CACHE = 400
+const CACHE_BUDGET = 96 * 1024 * 1024
+let cacheBytes = 0
+
+function cacheGet(key) {
+  const e = cache.get(key)
+  if (!e) return undefined
+  cache.delete(key)
+  cache.set(key, e) // refresh recency
+  return e
+}
+
+function cacheSet(key, entry) {
+  const old = cache.get(key)
+  if (old) {
+    cacheBytes -= old.body.length
+    cache.delete(key)
+  }
+  cache.set(key, entry)
+  cacheBytes += entry.body.length
+  while (cacheBytes > CACHE_BUDGET && cache.size > 1) {
+    const oldestKey = cache.keys().next().value
+    const evicted = cache.get(oldestKey)
+    cache.delete(oldestKey)
+    cacheBytes -= evicted.body.length
+  }
+}
 
 function cacheTTL(datetimeParam) {
   if (!datetimeParam) return 5 * 60 * 1000
@@ -33,10 +71,44 @@ function cacheTTL(datetimeParam) {
   return ageH > 12 ? 7 * 24 * 3.6e6 : 10 * 60 * 1000
 }
 
-function fetchUpstream(url) {
+// ─── polite upstream queue ──────────────────────────────────────────────────
+// All traffic to the archive funnels through one scheduler: at most
+// UPSTREAM_CONCURRENCY sockets, and user-facing requests always preempt
+// aggregation work so a background job never makes a visitor wait.
+const UPSTREAM_CONCURRENCY = 4
+const queues = { high: [], low: [] }
+let upstreamActive = 0
+
+function pumpQueue() {
+  while (upstreamActive < UPSTREAM_CONCURRENCY) {
+    const next = queues.high.shift() ?? queues.low.shift()
+    if (!next) return
+    upstreamActive++
+    rawFetch(next.url)
+      .then(next.resolve, next.reject)
+      .finally(() => {
+        upstreamActive--
+        pumpQueue()
+      })
+  }
+}
+
+function queuedFetch(url, priority = 'high') {
   return new Promise((resolve, reject) => {
-    https
-      .get(url, { headers: { 'User-Agent': 'skew-t-viewer (personal project)' } }, (res) => {
+    queues[priority].push({ url, resolve, reject })
+    pumpQueue()
+  })
+}
+
+function rawFetch(url) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      url,
+      {
+        headers: { 'User-Agent': 'aerologic.fly.dev (radiosonde viewer; cached + rate-limited)' },
+        timeout: 150000,
+      },
+      (res) => {
         if (res.statusCode >= 300) {
           res.resume()
           reject(new Error(`upstream ${res.statusCode}`))
@@ -46,22 +118,22 @@ function fetchUpstream(url) {
         res.on('data', (c) => chunks.push(c))
         res.on('end', () => resolve(Buffer.concat(chunks)))
         res.on('error', reject)
-      })
-      .on('error', reject)
+      },
+    )
+    req.on('timeout', () => req.destroy(new Error('upstream timeout')))
+    req.on('error', reject)
   })
 }
 
-/** In-flight upstream fetches, so concurrent requests for the same URL share
- *  one round-trip. */
+/** In-flight fetches so concurrent requests for one URL share a round-trip. */
 const inflight = new Map()
 
-function fetchAndCache(upstream, type, datetimeParam) {
+function fetchAndCache(upstream, type, datetimeParam, priority = 'high') {
   let p = inflight.get(upstream)
   if (!p) {
-    p = fetchUpstream(upstream)
+    p = queuedFetch(upstream, priority)
       .then((body) => {
-        if (cache.size >= MAX_CACHE) cache.delete(cache.keys().next().value)
-        cache.set(upstream, { body, type, expires: Date.now() + cacheTTL(datetimeParam) })
+        cacheSet(upstream, { body, type, expires: Date.now() + cacheTTL(datetimeParam) })
         return body
       })
       .finally(() => inflight.delete(upstream))
@@ -78,7 +150,7 @@ async function handleWyoming(req, res, url) {
   const type = path === 'sounding_json' ? 'application/json' : 'text/plain; charset=utf-8'
   const datetimeParam = url.searchParams.get('datetime')
 
-  const hit = cache.get(upstream)
+  const hit = cacheGet(upstream)
   if (hit) {
     if (hit.expires <= Date.now()) {
       // stale-while-revalidate: answer immediately, refresh in background
@@ -98,18 +170,25 @@ async function handleWyoming(req, res, url) {
   }
 }
 
-/** Keep the caches that gate first paint permanently warm.
- *
- *  Runs at boot and every 5 minutes: station lists for the wall-clock cycle
- *  (even before clients switch to it — a brand-new cycle can take Wyoming a
- *  minute to build near launch time) plus the two before it, and the default
- *  station's sounding for the client-visible latest cycle. Skips anything
- *  already fresh, so steady-state cost is one refresh per TTL expiry. */
+// ─── cache warming ──────────────────────────────────────────────────────────
 const DEFAULT_STATION = '71722'
 
 function cycleStr(d) {
   const p = (n) => String(n).padStart(2, '0')
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:00:00`
+}
+
+function wallCycle() {
+  const d = new Date()
+  d.setUTCMinutes(0, 0, 0)
+  d.setUTCHours(d.getUTCHours() >= 12 ? 12 : 0)
+  return d
+}
+
+function effectiveCycle() {
+  const d = wallCycle()
+  if (Date.now() - d.getTime() < 75 * 60 * 1000) d.setUTCHours(d.getUTCHours() - 12)
+  return d
 }
 
 function warmOne(path, params, datetimeParam, type) {
@@ -122,22 +201,11 @@ function warmOne(path, params, datetimeParam, type) {
 }
 
 function warmCache() {
-  const wallCycle = new Date()
-  wallCycle.setUTCMinutes(0, 0, 0)
-  wallCycle.setUTCHours(wallCycle.getUTCHours() >= 12 ? 12 : 0)
-
-  // station lists: upcoming/current cycle + the two before it
   for (let i = 0; i < 3; i++) {
-    const dt = cycleStr(new Date(wallCycle.getTime() - i * 12 * 3.6e6))
+    const dt = cycleStr(new Date(wallCycle().getTime() - i * 12 * 3.6e6))
     warmOne('sounding_json', { datetime: dt }, dt, 'application/json')
   }
-
-  // default station's sounding for the cycle clients actually load first
-  const effective = new Date(wallCycle)
-  if (Date.now() - effective.getTime() < 75 * 60 * 1000) {
-    effective.setUTCHours(effective.getUTCHours() - 12)
-  }
-  const dtEff = cycleStr(effective)
+  const dtEff = cycleStr(effectiveCycle())
   warmOne(
     'sounding',
     { datetime: dtEff, id: DEFAULT_STATION, 'type': 'TEXT:CSV', src: 'BUFR' },
@@ -145,6 +213,126 @@ function warmCache() {
     'text/plain; charset=utf-8',
   )
 }
+
+// ─── network aggregation ────────────────────────────────────────────────────
+// For one cycle: every station's sounding → derived parameters (same physics
+// as the browser, bundled by esbuild into aggregate.gen.mjs). Soundings are
+// streamed through low-priority queue slots and NOT inserted into the proxy
+// cache, so a 150 MB cycle never evicts the interactive working set.
+let computeStationParams = null
+async function loadAggregateModule() {
+  if (computeStationParams) return true
+  try {
+    const m = await import('./aggregate.gen.mjs')
+    computeStationParams = m.computeStationParams
+    return true
+  } catch (err) {
+    console.error('aggregate module unavailable:', err.message)
+    return false
+  }
+}
+
+const aggregates = new Map() // cycle string → finished result
+const MAX_AGGREGATES = 30
+const jobs = new Map() // cycle string → { done, total, failed }
+let jobRunning = false
+
+async function runAggregation(cycle) {
+  if (jobRunning || aggregates.has(cycle) || jobs.has(cycle)) return
+  if (!(await loadAggregateModule())) return
+  jobRunning = true
+  const job = { done: 0, total: 0, failed: 0 }
+  jobs.set(cycle, job)
+  const t0 = Date.now()
+  try {
+    const listRaw = await fetchAndCache(
+      `https://weather.uwyo.edu/wsgi/sounding_json?${new URLSearchParams({ datetime: cycle })}`,
+      'application/json',
+      cycle,
+      'low',
+    )
+    let stations = JSON.parse(listRaw.toString()).stations ?? []
+    // one entry per station id, preferring BUFR
+    const byId = new Map()
+    for (const s of stations) {
+      const prev = byId.get(s.stationid)
+      if (!prev || (prev.src !== 'BUFR' && s.src === 'BUFR')) byId.set(s.stationid, s)
+    }
+    stations = [...byId.values()].slice(0, AGG_LIMIT)
+    job.total = stations.length
+
+    const rows = []
+    const worker = async () => {
+      for (;;) {
+        const st = stations.pop()
+        if (!st) return
+        try {
+          const sp = new URLSearchParams({
+            datetime: cycle, id: st.stationid, 'type': 'TEXT:CSV', src: st.src || 'BUFR',
+          })
+          const csv = await queuedFetch(`https://weather.uwyo.edu/wsgi/sounding?${sp}`, 'low')
+          const row = computeStationParams(csv.toString(), st, cycle)
+          if (row) rows.push(row)
+          else job.failed++
+        } catch {
+          job.failed++
+        }
+        job.done++
+      }
+    }
+    // the queue enforces global upstream concurrency; workers just keep it fed
+    await Promise.all(Array.from({ length: 4 }, worker))
+
+    const result = {
+      cycle,
+      generatedAt: new Date().toISOString(),
+      count: rows.length,
+      stations: rows,
+    }
+    aggregates.set(cycle, result)
+    while (aggregates.size > MAX_AGGREGATES) {
+      aggregates.delete(aggregates.keys().next().value)
+    }
+    console.log(
+      `aggregated ${cycle}: ${rows.length} stations, ${job.failed} failed, ${((Date.now() - t0) / 60000).toFixed(1)} min`,
+    )
+  } catch (err) {
+    console.error(`aggregation ${cycle} failed:`, err.message)
+  } finally {
+    jobs.delete(cycle)
+    jobRunning = false
+  }
+}
+
+/** Aggregation is allowed for cycles up to 7 days old (on demand) and runs
+ *  automatically for each new effective cycle. */
+function handleNetwork(req, res, url) {
+  const cycle = url.searchParams.get('cycle')
+  const json = (code, obj) => {
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' })
+    res.end(JSON.stringify(obj))
+  }
+  if (!cycle || !/^\d{4}-\d{2}-\d{2} \d{2}:00:00$/.test(cycle)) {
+    return json(400, { error: 'cycle=YYYY-MM-DD HH:00:00 required' })
+  }
+  const done = aggregates.get(cycle)
+  if (done) return json(200, done)
+  const job = jobs.get(cycle)
+  if (job) return json(200, { status: 'building', ...job })
+
+  const age = Date.now() - Date.parse(cycle.replace(' ', 'T') + 'Z')
+  if (age > 7 * 24 * 3.6e6) {
+    return json(404, { error: 'network view is only built for cycles from the last 7 days' })
+  }
+  if (age < -3.6e6) return json(404, { error: 'cycle is in the future' })
+  if (jobRunning) return json(200, { status: 'queued-behind-another-cycle' })
+  if (AGG_DISABLE) return json(503, { error: 'aggregation disabled on this server' })
+  void runAggregation(cycle)
+  return json(200, { status: 'building', done: 0, total: 0, failed: 0 })
+}
+
+// ─── static files (lazy gzip, memoized for immutable assets) ────────────────
+const gzipMemo = new Map()
 
 async function serveStatic(req, res, url) {
   let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '')
@@ -157,16 +345,29 @@ async function serveStatic(req, res, url) {
     file = join(DIST, 'index.html') // SPA fallback
   }
   try {
-    const body = await readFile(file)
-    // Vite content-hashes everything under /assets, so those are immutable;
-    // the HTML shell must always be revalidated or clients keep old bundles.
-    const cache = file.includes('/assets/')
-      ? 'public, max-age=31536000, immutable'
-      : 'no-cache'
-    res.writeHead(200, {
+    let body = await readFile(file)
+    const headers = {
       'Content-Type': MIME[extname(file)] ?? 'application/octet-stream',
-      'Cache-Control': cache,
-    })
+      // Vite content-hashes everything under /assets (immutable); the HTML
+      // shell must revalidate or clients keep old bundles.
+      'Cache-Control': file.includes('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    }
+    const compressible = /\.(html|js|css|svg|json)$/.test(file)
+    if (compressible && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) {
+      if (file.includes('/assets/')) {
+        let gz = gzipMemo.get(file)
+        if (!gz) {
+          gz = gzipSync(body, { level: 9 })
+          gzipMemo.set(file, gz)
+        }
+        body = gz
+      } else {
+        body = gzipSync(body, { level: 6 })
+      }
+      headers['Content-Encoding'] = 'gzip'
+      headers['Vary'] = 'Accept-Encoding'
+    }
+    res.writeHead(200, headers)
     res.end(body)
   } catch {
     res.writeHead(404)
@@ -174,10 +375,12 @@ async function serveStatic(req, res, url) {
   }
 }
 
+// ─── main ───────────────────────────────────────────────────────────────────
 http
   .createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`)
     if (url.pathname.startsWith('/api/wyo/')) return handleWyoming(req, res, url)
+    if (url.pathname === '/api/network') return handleNetwork(req, res, url)
     if (url.pathname === '/api/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       return res.end('{"status":"ok"}')
@@ -188,4 +391,10 @@ http
     console.log(`skew-t server on :${PORT}`)
     warmCache()
     setInterval(warmCache, 5 * 60 * 1000)
+    if (!AGG_DISABLE) {
+      // aggregate the current effective cycle shortly after boot (let the
+      // first-paint warm-up win the queue first), then watch for new cycles
+      setTimeout(() => void runAggregation(cycleStr(effectiveCycle())), 30 * 1000)
+      setInterval(() => void runAggregation(cycleStr(effectiveCycle())), 10 * 60 * 1000)
+    }
   })

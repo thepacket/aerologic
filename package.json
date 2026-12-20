@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && npm run build:server",
+    "build:server": "esbuild src/aggregate/entry.ts --bundle --platform=node --format=esm --outfile=server/aggregate.gen.mjs --log-level=warning",
     "preview": "vite preview",
-    "server": "node server/index.mjs",
+    "server": "npm run build:server && node server/index.mjs",
     "start": "NODE_ENV=production node server/index.mjs"
   },
   "dependencies": {

@@ -460,6 +460,95 @@ button {
 
 .fcst-transport { display: flex; align-items: center; gap: 5px; }
 
+/* ─── Network map ─── */
+
+.netmap-wrap { position: absolute; inset: 0; }
+
+.netmap-params {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  max-width: calc(100% - 20px);
+  padding: 2px;
+  background: rgba(10, 13, 18, 0.88);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.netmap-legend {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 6;
+  width: 200px;
+  padding: 6px 8px;
+  background: rgba(10, 13, 18, 0.88);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.netmap-legend-bar {
+  display: flex;
+  height: 6px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.netmap-legend-bar span { flex: 1; }
+.netmap-legend-labels {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 3px;
+  font-size: 9px;
+  color: var(--text-faint);
+}
+
+.netmap-status {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 6;
+  padding: 3px 9px;
+  font-size: 9.5px;
+  color: var(--text-faint);
+  background: rgba(10, 13, 18, 0.88);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.netmap-tip {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  z-index: 7;
+  width: 240px;
+  padding: 7px 9px;
+  background: rgba(10, 13, 18, 0.92);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+.netmap-tip-head {
+  font-size: 11px;
+  color: var(--text);
+  margin-bottom: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.netmap-tip-head .mono { color: var(--accent); }
+.netmap-tip-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px 10px;
+  font-size: 9px;
+  color: var(--text-faint);
+}
+.netmap-tip-grid span[data-active='true'] { color: var(--accent); }
+.netmap-tip-grid span:last-child { grid-column: 1 / -1; padding-top: 3px; color: var(--text-dim); }
+
 /* ─── Multi-model comparison ─── */
 
 .model-swatch {

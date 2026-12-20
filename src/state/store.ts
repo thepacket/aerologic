@@ -11,7 +11,10 @@ import { mixingRatio, relHumidity } from '../met/thermo'
 
 export type Mode = 'obs' | 'fcst'
 export type WindUnit = 'kt' | 'ms' | 'kmh'
-export type StageView = 'skewt' | 'th'
+export type StageView = 'skewt' | 'th' | 'network'
+export type NetworkParam =
+  | 'mucape' | 'mlcape' | 'mucin' | 'pw' | 'k' | 'tt' | 'li'
+  | 'fzl' | 'lr75' | 'shr6' | 'srh3' | 't500' | 't2'
 export type ThField = 'rh' | 'thetae' | 'temp' | 'wind'
 
 /** One profile modification: a Gaussian temperature or dewpoint nudge
@@ -131,6 +134,7 @@ interface AppState {
   // stage visualization (time-height is forecast-mode only)
   stageView: StageView
   thField: ThField
+  networkParam: NetworkParam
   /** heatmap display adjustments (1 = neutral) */
   thBrightness: number
   thContrast: number
@@ -160,6 +164,7 @@ interface AppState {
   clearReference: () => void
   toggleFavorite: (id: string) => void
   setStageView: (v: StageView) => void
+  setNetworkParam: (p: NetworkParam) => void
   setThField: (f: ThField) => void
   setThAdjust: (brightness: number, contrast: number) => void
   toggleCompareModel: (id: string) => Promise<void>
@@ -220,6 +225,7 @@ export const useStore = create<AppState>((set, get) => ({
   favorites: loadIds(FAV_KEY),
   recents: loadIds(RECENT_KEY),
   stageView: 'skewt',
+  networkParam: 'mucape',
   thField: 'rh',
   thBrightness: loadAdjust().b,
   thContrast: loadAdjust().c,
@@ -389,6 +395,7 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   setStageView: (stageView) => set({ stageView }),
+  setNetworkParam: (networkParam) => set({ networkParam }),
   setThField: (thField) => set({ thField }),
   setThAdjust: (thBrightness, thContrast) => {
     localStorage.setItem(ADJUST_KEY, JSON.stringify({ b: thBrightness, c: thContrast }))

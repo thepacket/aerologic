@@ -1,4 +1,5 @@
 node_modules
 dist
+server/aggregate.gen.mjs
 *.local
 .DS_Store
