@@ -8,6 +8,7 @@ import { cycleString, fetchStationList, fetchWyomingSounding, latestCycle } from
 import type { ForecastData } from '../data/openmeteo'
 import { fetchForecast, forecastSounding } from '../data/openmeteo'
 import { mixingRatio, relHumidity } from '../met/thermo'
+import { setTipsEnabled, tipsEnabledInitial } from '../ui/Tip'
 
 export type Mode = 'obs' | 'fcst'
 export type WindUnit = 'kt' | 'ms' | 'kmh'
@@ -135,6 +136,7 @@ interface AppState {
   stageView: StageView
   thField: ThField
   networkParam: NetworkParam
+  tipsEnabled: boolean
   /** heatmap display adjustments (1 = neutral) */
   thBrightness: number
   thContrast: number
@@ -165,6 +167,7 @@ interface AppState {
   toggleFavorite: (id: string) => void
   setStageView: (v: StageView) => void
   setNetworkParam: (p: NetworkParam) => void
+  toggleTips: () => void
   setThField: (f: ThField) => void
   setThAdjust: (brightness: number, contrast: number) => void
   toggleCompareModel: (id: string) => Promise<void>
@@ -226,6 +229,7 @@ export const useStore = create<AppState>((set, get) => ({
   recents: loadIds(RECENT_KEY),
   stageView: 'skewt',
   networkParam: 'mucape',
+  tipsEnabled: tipsEnabledInitial(),
   thField: 'rh',
   thBrightness: loadAdjust().b,
   thContrast: loadAdjust().c,
@@ -396,6 +400,11 @@ export const useStore = create<AppState>((set, get) => ({
 
   setStageView: (stageView) => set({ stageView }),
   setNetworkParam: (networkParam) => set({ networkParam }),
+  toggleTips: () => {
+    const next = !get().tipsEnabled
+    setTipsEnabled(next)
+    set({ tipsEnabled: next })
+  },
   setThField: (thField) => set({ thField }),
   setThAdjust: (thBrightness, thContrast) => {
     localStorage.setItem(ADJUST_KEY, JSON.stringify({ b: thBrightness, c: thContrast }))

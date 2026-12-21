@@ -925,3 +925,6 @@ button {
   background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover { background-color: #3a4658; background-clip: content-box; }
+
+/* hide the tooltip affordance when tooltips are switched off */
+.shell[data-tips='off'] .idx-row[data-tipped] .idx-k { border-bottom: none; }

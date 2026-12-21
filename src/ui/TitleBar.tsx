@@ -1,4 +1,4 @@
-import { Download, PanelLeft, PanelRight, Pencil, Pin, Undo2, Wind, X } from 'lucide-react'
+import { Download, HelpCircle, PanelLeft, PanelRight, Pencil, Pin, Undo2, Wind, X } from 'lucide-react'
 import { useStore } from '../state/store'
 import { exportSkewTPng } from '../skewt/exportPng'
 
@@ -20,6 +20,8 @@ export function TitleBar() {
   const stageView = useStore((s) => s.stageView)
   const setStageView = useStore((s) => s.setStageView)
   const setMode = useStore((s) => s.setMode)
+  const tipsEnabled = useStore((s) => s.tipsEnabled)
+  const toggleTips = useStore((s) => s.toggleTips)
 
   const title = sounding
     ? `${sounding.station.name}`
@@ -135,6 +137,14 @@ export function TitleBar() {
             </button>
           ))}
         </div>
+        <button
+          className="tool-btn"
+          data-active={tipsEnabled}
+          onClick={toggleTips}
+          title={tipsEnabled ? 'explanatory tooltips: on' : 'explanatory tooltips: off'}
+        >
+          <HelpCircle size={13} />
+        </button>
         <button className="tool-btn" onClick={toggleRight} title="toggle analysis panel">
           <PanelRight size={13} />
         </button>

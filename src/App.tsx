@@ -20,6 +20,7 @@ export default function App() {
   const analysis = useStore((s) => s.analysis)
   const mode = useStore((s) => s.mode)
   const stageView = useStore((s) => s.stageView)
+  const tipsEnabled = useStore((s) => s.tipsEnabled)
 
   useEffect(() => {
     initPermalink()
@@ -56,7 +57,7 @@ export default function App() {
   }, [])
 
   return (
-    <div className="shell">
+    <div className="shell" data-tips={tipsEnabled ? "on" : "off"}>
       <TitleBar />
       <div className="shell-body">
         {leftOpen && <StationPanel />}

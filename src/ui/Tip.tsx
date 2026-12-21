@@ -3,6 +3,26 @@
 
 let box: HTMLDivElement | null = null
 
+const TIPS_KEY = 'skewt:tips'
+let enabled = true
+try {
+  enabled = localStorage.getItem(TIPS_KEY) !== '0'
+} catch {
+  /* SSR/test environments */
+}
+
+export const tipsEnabledInitial = () => enabled
+
+export function setTipsEnabled(b: boolean) {
+  enabled = b
+  try {
+    localStorage.setItem(TIPS_KEY, b ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+  if (!b) hideTip()
+}
+
 function ensure(): HTMLDivElement {
   if (!box) {
     box = document.createElement('div')
@@ -37,7 +57,9 @@ function showTip(text: string, target: HTMLElement) {
 export function tipHandlers(text?: string) {
   if (!text) return {}
   return {
-    onMouseEnter: (e: React.MouseEvent) => showTip(text, e.currentTarget as HTMLElement),
+    onMouseEnter: (e: React.MouseEvent) => {
+      if (enabled) showTip(text, e.currentTarget as HTMLElement)
+    },
     onMouseLeave: hideTip,
   }
 }
