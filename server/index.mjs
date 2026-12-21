@@ -4,12 +4,14 @@
 import http from 'node:http'
 import https from 'node:https'
 import { gzipSync } from 'node:zlib'
-import { readFile, stat } from 'node:fs/promises'
+import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const PORT = process.env.PORT ?? 8642
 const DIST = fileURLToPath(new URL('../dist', import.meta.url))
+/** aggregates persist here so deploys/restarts never re-crawl the archive */
+const DATA_DIR = process.env.DATA_DIR ?? fileURLToPath(new URL('../data', import.meta.url))
 
 const argv = process.argv.slice(2)
 const argNum = (name) => {
@@ -236,9 +238,50 @@ const aggregates = new Map() // cycle string → finished result
 const MAX_AGGREGATES = 30
 const jobs = new Map() // cycle string → { done, total, failed }
 let jobRunning = false
+/** after a failure storm (upstream refusing bursts), hold off this long */
+let crawlCooldownUntil = 0
+
+const aggFile = (cycle) => `${DATA_DIR}/agg-${cycle.replace(/[ :]/g, '-')}.json`
+
+async function persistAggregate(result) {
+  try {
+    await mkdir(DATA_DIR, { recursive: true })
+    await writeFile(aggFile(result.cycle), JSON.stringify(result))
+    // prune old files
+    const files = (await readdir(DATA_DIR)).filter((f) => f.startsWith('agg-')).sort()
+    for (const f of files.slice(0, Math.max(0, files.length - MAX_AGGREGATES))) {
+      await unlink(`${DATA_DIR}/${f}`).catch(() => {})
+    }
+  } catch (err) {
+    console.error('persist failed:', err.message)
+  }
+}
+
+async function loadPersistedAggregates() {
+  try {
+    const files = (await readdir(DATA_DIR)).filter((f) => f.startsWith('agg-')).sort()
+    for (const f of files) {
+      try {
+        const r = JSON.parse(await readFile(`${DATA_DIR}/${f}`, 'utf-8'))
+        if (r?.cycle && r?.stations) aggregates.set(r.cycle, r)
+      } catch {
+        /* skip corrupt file */
+      }
+    }
+    if (aggregates.size) console.log(`loaded ${aggregates.size} persisted aggregates`)
+  } catch {
+    /* no data dir yet */
+  }
+}
+
+function hasCompleteAggregate(cycle) {
+  const a = aggregates.get(cycle)
+  return !!a && !a.partial
+}
 
 async function runAggregation(cycle) {
-  if (jobRunning || aggregates.has(cycle) || jobs.has(cycle)) return
+  if (jobRunning || hasCompleteAggregate(cycle) || jobs.has(cycle)) return
+  if (Date.now() < crawlCooldownUntil) return
   if (!(await loadAggregateModule())) return
   jobRunning = true
   const job = { done: 0, total: 0, failed: 0 }
@@ -262,8 +305,10 @@ async function runAggregation(cycle) {
     job.total = stations.length
 
     const rows = []
+    let aborted = false
     const worker = async () => {
       for (;;) {
+        if (aborted) return
         const st = stations.pop()
         if (!st) return
         try {
@@ -278,23 +323,42 @@ async function runAggregation(cycle) {
           job.failed++
         }
         job.done++
+        // failure storm = the archive is refusing bursts (rate limit) —
+        // stop hammering it and retry after a cooldown instead
+        if (job.done >= 40 && job.failed / job.done > 0.5) {
+          if (!aborted) {
+            aborted = true
+            crawlCooldownUntil = Date.now() + 30 * 60 * 1000
+            console.error(`aggregation ${cycle}: failure storm (${job.failed}/${job.done}) — backing off 30 min`)
+          }
+          return
+        }
       }
     }
     // the queue enforces global upstream concurrency; workers just keep it fed
     await Promise.all(Array.from({ length: 4 }, worker))
+    if (aborted) return
 
+    const partial = rows.length < job.total * 0.6
     const result = {
       cycle,
       generatedAt: new Date().toISOString(),
       count: rows.length,
+      partial: partial || undefined,
       stations: rows,
     }
     aggregates.set(cycle, result)
     while (aggregates.size > MAX_AGGREGATES) {
       aggregates.delete(aggregates.keys().next().value)
     }
+    if (partial) {
+      // serve it, but let the interval retry for a complete one later
+      crawlCooldownUntil = Date.now() + 30 * 60 * 1000
+    } else {
+      await persistAggregate(result)
+    }
     console.log(
-      `aggregated ${cycle}: ${rows.length} stations, ${job.failed} failed, ${((Date.now() - t0) / 60000).toFixed(1)} min`,
+      `aggregated ${cycle}: ${rows.length} stations, ${job.failed} failed, ${((Date.now() - t0) / 60000).toFixed(1)} min${partial ? ' (partial)' : ''}`,
     )
   } catch (err) {
     console.error(`aggregation ${cycle} failed:`, err.message)
@@ -392,9 +456,12 @@ http
     warmCache()
     setInterval(warmCache, 5 * 60 * 1000)
     if (!AGG_DISABLE) {
-      // aggregate the current effective cycle shortly after boot (let the
-      // first-paint warm-up win the queue first), then watch for new cycles
-      setTimeout(() => void runAggregation(cycleStr(effectiveCycle())), 30 * 1000)
-      setInterval(() => void runAggregation(cycleStr(effectiveCycle())), 10 * 60 * 1000)
+      // Persisted aggregates mean a deploy/restart usually needs NO crawl.
+      // When one is needed, wait 2 min after boot so a restart loop can
+      // never hammer the archive, then watch for new cycles.
+      void loadPersistedAggregates().then(() => {
+        setTimeout(() => void runAggregation(cycleStr(effectiveCycle())), 2 * 60 * 1000)
+        setInterval(() => void runAggregation(cycleStr(effectiveCycle())), 10 * 60 * 1000)
+      })
     }
   })

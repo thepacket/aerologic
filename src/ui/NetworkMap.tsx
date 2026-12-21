@@ -22,6 +22,7 @@ interface NetResult {
   cycle: string
   generatedAt: string
   count: number
+  partial?: boolean
   stations: NetStation[]
 }
 
@@ -141,7 +142,9 @@ export function NetworkMap() {
           return
         }
         if (json.stations) {
-          netCache.set(cycleKey, json)
+          // partial aggregates (upstream was refusing bursts) are shown but
+          // not cached, so a later visit picks up the complete rebuild
+          if (!json.partial) netCache.set(cycleKey, json)
           setResult(json)
           setBuilding(null)
           return
@@ -364,7 +367,7 @@ export function NetworkMap() {
 
       {result && (
         <div className="netmap-status mono">
-          {result.count} stations · {cycleKey.replace(':00:00', 'Z')} · click a station for its sounding
+          {result.count} stations{result.partial ? ' (partial — rebuilding later)' : ''} · {cycleKey.replace(':00:00', 'Z')} · click a station for its sounding
         </div>
       )}
 
