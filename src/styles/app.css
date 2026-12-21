@@ -693,7 +693,6 @@ button {
   font-size: 11px;
 }
 .idx-row:hover { background: var(--bg-hover); border-radius: 3px; }
-.idx-row[data-tipped] { cursor: help; }
 .idx-row[data-tipped] .idx-k {
   border-bottom: 1px dotted rgba(93, 107, 128, 0.55);
 }
