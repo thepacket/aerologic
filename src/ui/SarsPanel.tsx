@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useStore } from '../state/store'
+import { G, tipHandlers } from './Tip'
 import { mixingRatio } from '../met/thermo'
 import { MS2KT } from '../met/kinematics'
 import { interpProfile } from '../met/parcel'
@@ -87,7 +88,7 @@ export function SarsPanel() {
       {model.hail && (
         <div className="sars-block">
           <div className="sars-head">
-            <span>HAIL</span>
+            <span {...tipHandlers(G.sarsHail)}>HAIL</span>
             <span className="sars-prob" data-hot={model.hail.prob >= 0.5}>
               {model.hail.looseCount > 0
                 ? `${(model.hail.prob * 100).toFixed(0)}% sig · ${model.hail.looseCount} matches`
@@ -103,7 +104,7 @@ export function SarsPanel() {
       {model.supercell && (
         <div className="sars-block">
           <div className="sars-head">
-            <span>SUPERCELL</span>
+            <span {...tipHandlers(G.sarsSupercell)}>SUPERCELL</span>
             <span className="sars-prob" data-hot={model.supercell.prob >= 0.5}>
               {model.supercell.looseCount > 0
                 ? `${(model.supercell.prob * 100).toFixed(0)}% tor · ${model.supercell.looseCount} matches`

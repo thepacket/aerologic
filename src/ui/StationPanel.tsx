@@ -6,6 +6,7 @@ import { OM_MODELS } from '../data/openmeteo'
 import { StationMap } from './StationMap'
 import { InventoryCalendar } from './InventoryCalendar'
 import { Section } from './Section'
+import { G, tipHandlers } from './Tip'
 
 function CyclePicker() {
   const cycle = useStore((s) => s.cycle)
@@ -164,21 +165,21 @@ function ForecastControls() {
 function OverlayToggles() {
   const overlays = useStore((s) => s.overlays)
   const toggleOverlay = useStore((s) => s.toggleOverlay)
-  const items: { k: keyof Overlays; label: string }[] = [
-    { k: 'parcel', label: 'Parcel path' },
-    { k: 'capeShade', label: 'CAPE/CIN shading' },
-    { k: 'wetBulb', label: 'Wet-bulb Tw' },
-    { k: 'virtualTemp', label: 'Virtual temp' },
-    { k: 'dryAdiabats', label: 'Dry adiabats' },
-    { k: 'moistAdiabats', label: 'Moist adiabats' },
-    { k: 'mixingLines', label: 'Mixing ratio' },
-    { k: 'windBarbs', label: 'Wind barbs' },
-    { k: 'heightLabels', label: 'Height ticks' },
+  const items: { k: keyof Overlays; label: string; tip: string }[] = [
+    { k: 'parcel', label: 'Parcel path', tip: G.ovParcel },
+    { k: 'capeShade', label: 'CAPE/CIN shading', tip: G.ovCape },
+    { k: 'wetBulb', label: 'Wet-bulb Tw', tip: G.ovWetBulb },
+    { k: 'virtualTemp', label: 'Virtual temp', tip: G.ovVirtual },
+    { k: 'dryAdiabats', label: 'Dry adiabats', tip: G.ovDry },
+    { k: 'moistAdiabats', label: 'Moist adiabats', tip: G.ovMoist },
+    { k: 'mixingLines', label: 'Mixing ratio', tip: G.ovMixing },
+    { k: 'windBarbs', label: 'Wind barbs', tip: G.ovBarbs },
+    { k: 'heightLabels', label: 'Height ticks', tip: G.ovHeights },
   ]
   return (
     <div className="overlays">
       {items.map((it) => (
-        <label key={it.k} className="check-row">
+        <label key={it.k} className="check-row" {...tipHandlers(it.tip)}>
           <input
             type="checkbox"
             checked={overlays[it.k]}

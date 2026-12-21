@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useStore } from '../state/store'
+import { G, tipHandlers } from './Tip'
 import { MS2KT, dirSpeedFromUV, windAt } from '../met/kinematics'
 
 const BANDS: { z0: number; z1: number; color: string; label: string }[] = [
@@ -187,9 +188,9 @@ export function Hodograph() {
             }
             return (
               <>
-                <span>RM {f(analysis.bunkersRight)}</span>
-                <span>LM {f(analysis.bunkersLeft)}</span>
-                <span>MW {f(analysis.meanWind06)}</span>
+                <span {...tipHandlers(G.rm)}>RM {f(analysis.bunkersRight)}</span>
+                <span {...tipHandlers(G.lm)}>LM {f(analysis.bunkersLeft)}</span>
+                <span {...tipHandlers(G.mw)}>MW {f(analysis.meanWind06)}</span>
               </>
             )
           })()}

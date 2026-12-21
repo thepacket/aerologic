@@ -4,6 +4,7 @@ import type { ForecastData } from '../data/openmeteo'
 import { OM_LEVELS } from '../data/openmeteo'
 import { dewpointFromRH, thetaE } from '../met/thermo'
 import { MS2KT } from '../met/kinematics'
+import { G, tipHandlers } from '../ui/Tip'
 
 /** BUFKIT-style time × log-p section of the loaded forecast run.
  *  Heatmap field selectable (RH / θe / T / wind speed), isotherm overlay,
@@ -581,6 +582,9 @@ export function TimeHeight() {
               className="seg-btn"
               data-active={thField === f}
               onClick={() => setThField(f)}
+              {...tipHandlers(
+                f === 'rh' ? G.thRH : f === 'thetae' ? G.thThetaE : f === 'temp' ? G.thTemp : G.thWind,
+              )}
             >
               {f === 'rh' ? 'RH' : f === 'thetae' ? 'θE' : f === 'temp' ? 'TEMP' : 'WIND'}
             </button>

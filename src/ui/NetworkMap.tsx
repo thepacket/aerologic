@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore, type NetworkParam } from '../state/store'
 import { cycleString } from '../data/wyoming'
+import { G, tipHandlers } from './Tip'
 import land from '../assets/land110.json'
 
 /** NETWORK view: every radiosonde station in one cycle, colored by a derived
@@ -37,6 +38,7 @@ interface ParamDef {
   label: string
   unit: string
   ramp: Ramp
+  tip: string
 }
 
 const SEQ_WARM: (a: number, b: number) => Ramp = (a, b) => [
@@ -57,19 +59,19 @@ const DIVERGE_T: (a: number, b: number) => Ramp = (a, b) => [
 ]
 
 export const NET_PARAMS: ParamDef[] = [
-  { key: 'mucape', label: 'MUCAPE', unit: 'J/kg', ramp: SEQ_WARM(0, 3000) },
-  { key: 'mlcape', label: 'MLCAPE', unit: 'J/kg', ramp: SEQ_WARM(0, 2500) },
-  { key: 'mucin', label: 'MUCIN', unit: 'J/kg', ramp: [[-200, [70, 110, 220]], [0, [200, 205, 215]]] },
-  { key: 'pw', label: 'PW', unit: 'mm', ramp: SEQ_MOIST(0, 60) },
-  { key: 'k', label: 'K', unit: '', ramp: SEQ_WARM(0, 40) },
-  { key: 'tt', label: 'TOTALS', unit: '', ramp: SEQ_WARM(30, 60) },
-  { key: 'li', label: 'LI', unit: '°C', ramp: DIVERGE_T(-8, 8) },
-  { key: 'fzl', label: 'FZL', unit: 'm', ramp: SEQ_MOIST(0, 5500) },
-  { key: 'lr75', label: 'Γ700-500', unit: '°C/km', ramp: SEQ_WARM(4, 9) },
-  { key: 'shr6', label: 'SHR6', unit: 'kt', ramp: SEQ_WARM(0, 70) },
-  { key: 'srh3', label: 'SRH3', unit: 'm²/s²', ramp: SEQ_WARM(0, 500) },
-  { key: 't500', label: 'T500', unit: '°C', ramp: DIVERGE_T(-40, -4) },
-  { key: 't2', label: 'T SFC', unit: '°C', ramp: DIVERGE_T(-40, 40) },
+  { key: 'mucape', label: 'MUCAPE', unit: 'J/kg', ramp: SEQ_WARM(0, 3000), tip: G.mucape },
+  { key: 'mlcape', label: 'MLCAPE', unit: 'J/kg', ramp: SEQ_WARM(0, 2500), tip: G.mlcape },
+  { key: 'mucin', label: 'MUCIN', unit: 'J/kg', ramp: [[-200, [70, 110, 220]], [0, [200, 205, 215]]], tip: G.mucin },
+  { key: 'pw', label: 'PW', unit: 'mm', ramp: SEQ_MOIST(0, 60), tip: G.pw },
+  { key: 'k', label: 'K', unit: '', ramp: SEQ_WARM(0, 40), tip: G.k },
+  { key: 'tt', label: 'TOTALS', unit: '', ramp: SEQ_WARM(30, 60), tip: G.tt },
+  { key: 'li', label: 'LI', unit: '°C', ramp: DIVERGE_T(-8, 8), tip: G.li },
+  { key: 'fzl', label: 'FZL', unit: 'm', ramp: SEQ_MOIST(0, 5500), tip: G.fzl },
+  { key: 'lr75', label: 'Γ700-500', unit: '°C/km', ramp: SEQ_WARM(4, 9), tip: G.lr75 },
+  { key: 'shr6', label: 'SHR6', unit: 'kt', ramp: SEQ_WARM(0, 70), tip: G.shr6 },
+  { key: 'srh3', label: 'SRH3', unit: 'm²/s²', ramp: SEQ_WARM(0, 500), tip: G.srh3 },
+  { key: 't500', label: 'T500', unit: '°C', ramp: DIVERGE_T(-40, -4), tip: G.t500 },
+  { key: 't2', label: 'T SFC', unit: '°C', ramp: DIVERGE_T(-40, 40), tip: G.t2 },
 ]
 
 function rampColor(ramp: Ramp, v: number): string {
@@ -333,6 +335,7 @@ export function NetworkMap() {
             className="seg-btn"
             data-active={param === p.key}
             onClick={() => setParam(p.key)}
+            {...tipHandlers(p.tip)}
           >
             {p.label}
           </button>

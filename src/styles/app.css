@@ -693,6 +693,10 @@ button {
   font-size: 11px;
 }
 .idx-row:hover { background: var(--bg-hover); border-radius: 3px; }
+.idx-row[data-tipped] { cursor: help; }
+.idx-row[data-tipped] .idx-k {
+  border-bottom: 1px dotted rgba(93, 107, 128, 0.55);
+}
 .idx-k { color: var(--text-faint); font-size: 10.5px; }
 .idx-v {
   font-family: var(--mono);
@@ -890,6 +894,25 @@ button {
   text-overflow: ellipsis;
   min-width: 0;
   flex-shrink: 1;
+}
+
+/* ─── Tooltip ─── */
+
+.tipbox {
+  position: fixed;
+  display: none;
+  z-index: 4000;
+  max-width: 280px;
+  padding: 6px 9px;
+  font-family: var(--font);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--text-dim);
+  background: rgba(10, 13, 18, 0.97);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
 }
 
 /* ─── Scrollbars ─── */
